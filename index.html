@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEON ROGUE — Roguelite Shooter</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="top-left">
+    <div class="hp-bar-wrap">
+      <div id="hp-bar"></div>
+      <div id="hp-text">100 / 100</div>
+    </div>
+    <div id="dash-pips"></div>
+    <div class="stat-line">DMG <b id="stat-dmg">10</b> &nbsp; RATE <b id="stat-rate">5.0</b>/s &nbsp; SPD <b id="stat-spd">1.0</b>x</div>
+  </div>
+  <div id="top-right">
+    <div id="wave-label">WAVE 1</div>
+    <div id="wave-sub">ENEMIES: 0</div>
+    <div id="score-label">0</div>
+    <div id="combo-label"></div>
+  </div>
+  <div id="buff-list"></div>
+</div>
+
+<div id="announce"></div>
+
+<div id="start-screen" class="screen">
+  <h1>NEON ROGUE</h1>
+  <div class="subtitle">A ROGUELITE ARENA SHOOTER</div>
+  <div class="controls-grid">
+    <span><b>WASD</b></span><span>Move</span>
+    <span><b>MOUSE</b></span><span>Aim</span>
+    <span><b>CLICK / HOLD</b></span><span>Shoot</span>
+    <span><b>SPACE</b></span><span>Dash (i-frames)</span>
+    <span><b>P</b></span><span>Pause</span>
+  </div>
+  <button class="btn" id="start-btn">INITIALIZE</button>
+</div>
+
+<div id="upgrade-screen" class="screen hidden">
+  <h2>WAVE CLEARED</h2>
+  <div class="sub">CHOOSE ONE AUGMENT — EFFECTS STACK &amp; COMBINE</div>
+  <div id="cards"></div>
+</div>
+
+<div id="game-over" class="screen hidden">
+  <h1 id="go-title">GAME OVER</h1>
+  <div id="final-stats"></div>
+  <button class="btn" id="restart-btn">REBOOT</button>
+</div>
+
+<button id="mute-btn" class="hidden">SOUND: ON</button>
+
+<script src="js/audio.js"></script>
+<script src="js/upgrades.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
