@@ -70,6 +70,8 @@ class Player {
     this.recoil = 0;
     this.bobPhase = 0;
     this.bobAmp = 0;
+    this.viewBob = 0;
+    this.lastStep = 0;
     this.muzzle = 0;
 
     this.fireCd = 0;
@@ -109,15 +111,21 @@ class Player {
 
     // weapon bob follows movement
     const moving = ml > 0 && this.dashTime <= 0;
-    this.bobAmp = lerp(this.bobAmp, moving ? 1 : 0, 0.1);
-    if (moving) this.bobPhase += dt * 9;
+    this.bobAmp = lerp(this.bobAmp, moving ? 1 : 0, 1 - Math.pow(0.001, dt));
+    if (moving) this.bobPhase += dt * 8;
+    this.viewBob = Math.sin(this.bobPhase * 2) * 1.4 * this.bobAmp + Math.sin(game.time * 1.4) * 0.35;
+    const step = Math.floor(this.bobPhase / Math.PI);
+    if (moving && step !== this.lastStep) {
+      this.lastStep = step;
+      Audio.footstep(step & 1);
+    }
 
     if (this.dashTime > 0) {
       this.dashTime -= dt;
       const dashSpeed = 1400;
       Map.moveEntity(this, Math.cos(this.dashAngle) * dashSpeed * dt, Math.sin(this.dashAngle) * dashSpeed * dt);
       this.invuln = Math.max(this.invuln, 0.1);
-      game.particles.push(new Particle(this.x, this.y, rand(-20, 20), rand(-20, 20), '#00f0ff', rand(2, 4), 0.35, 0.9, 30));
+      game.particles.push(new Particle(this.x, this.y, rand(-20, 20), rand(-20, 20), '#77776f', rand(2, 4), 0.35, 0.9, 30));
     } else {
       Map.moveEntity(this, (mx * this.speed + this.kx) * dt, (my * this.speed + this.ky) * dt);
     }
@@ -175,7 +183,7 @@ class Player {
       game.particles.push(new Particle(
         this.x + fx * 30, this.y + fy * 30,
         Math.cos(a) * rand(80, 200), Math.sin(a) * rand(80, 200),
-        '#ffe66d', rand(1, 2.5), 0.15, 0.9, 35
+        i === 0 ? '#ffd28a' : '#66645e', rand(1, 2.5), i === 0 ? 0.1 : 0.35, 0.9, 35
       ));
     }
     this.recoil = Math.min(1, this.recoil + 0.45);
@@ -195,7 +203,7 @@ class Player {
     Audio.hurt();
     for (let i = 0; i < 14; i++) {
       const a = rand(0, TAU);
-      game.particles.push(new Particle(this.x, this.y, Math.cos(a) * rand(60, 240), Math.sin(a) * rand(60, 240), '#ff3355', rand(1, 3), rand(0.3, 0.6), 0.92, 30));
+      game.particles.push(new Particle(this.x, this.y, Math.cos(a) * rand(60, 240), Math.sin(a) * rand(60, 240), '#6f0d16', rand(1, 3), rand(0.3, 0.6), 0.92, 30));
     }
     if (this.hp <= 0) {
       if (this.phoenix > 0) {
@@ -211,7 +219,7 @@ class Player {
         this.dead = true;
         for (let i = 0; i < 60; i++) {
           const a = rand(0, TAU), sp = rand(50, 400);
-          game.particles.push(new Particle(this.x, this.y, Math.cos(a) * sp, Math.sin(a) * sp, pick(['#00f0ff', '#fff', '#ff3355']), rand(1, 4), rand(0.5, 1.2), 0.94, 30));
+          game.particles.push(new Particle(this.x, this.y, Math.cos(a) * sp, Math.sin(a) * sp, pick(['#6f0d16', '#2b2927', '#8b8578']), rand(1, 4), rand(0.5, 1.2), 0.94, 30));
         }
         setTimeout(() => game.gameOver(), 800);
       }
@@ -240,44 +248,47 @@ class Bullet {
     this.traveled = 0;
     this.dead = false;
     this.hitSet = new Set();
-    this.color = '#ffe66d';
+    this.color = '#ffd28a';
   }
 
   update(dt, game) {
     this.px = this.x; this.py = this.y;
     const step = this.speed * dt;
-    const nx = this.x + Math.cos(this.angle) * step;
-    const ny = this.y + Math.sin(this.angle) * step;
-
-    if (Map.isWall(nx, ny)) {
-      if (this.ricochet > 0) {
-        this.ricochet--;
-        const hitX = Map.isWall(nx, this.y);
-        const hitY = Map.isWall(this.x, ny);
-        if (hitX && hitY) this.angle += Math.PI;
-        else if (hitX) this.angle = Math.PI - this.angle;
-        else this.angle = -this.angle;
-        Audio.hit();
-      } else {
+    const subSteps = Math.max(1, Math.ceil(step / (CELL * 0.2)));
+    const subStep = step / subSteps;
+    for (let i = 0; i < subSteps; i++) {
+      const nx = this.x + Math.cos(this.angle) * subStep;
+      const ny = this.y + Math.sin(this.angle) * subStep;
+      if (Map.isWall(nx, ny)) {
+        if (this.ricochet > 0) {
+          this.ricochet--;
+          const hitX = Map.isWall(nx, this.y);
+          const hitY = Map.isWall(this.x, ny);
+          if (hitX && hitY) this.angle += Math.PI;
+          else if (hitX) this.angle = Math.PI - this.angle;
+          else this.angle = -this.angle;
+          Audio.hit();
+          continue;
+        }
         this.dead = true;
         this.spawnImpact(game);
         return;
       }
-    } else {
       this.x = nx; this.y = ny;
-    }
-    this.traveled += step;
-    if (this.traveled > this.range) { this.dead = true; return; }
-
-    for (const e of game.enemies) {
-      if (e.dead || this.hitSet.has(e)) continue;
-      if (dist2(this.x, this.y, e.x, e.y) < (this.r + e.r) ** 2) {
-        this.hitEnemy(e, game);
-        this.hitSet.add(e);
-        if (this.pierce > 0) this.pierce--;
-        else { this.dead = true; this.spawnImpact(game); return; }
+      for (const e of game.enemies) {
+        if (e.dead || e.spawnAnim > 0 || this.hitSet.has(e)) continue;
+        if (dist2(this.x, this.y, e.x, e.y) < (this.r + e.r) ** 2) {
+          this.hitEnemy(e, game);
+          this.hitSet.add(e);
+          if (this.pierce > 0) { this.pierce--; break; }
+          this.dead = true;
+          this.spawnImpact(game);
+          return;
+        }
       }
     }
+    this.traveled += step;
+    if (this.traveled > this.range) this.dead = true;
   }
 
   hitEnemy(e, game) {
@@ -314,7 +325,7 @@ class Bullet {
     }
     for (let i = 0; i < 6; i++) {
       const a = this.angle + Math.PI + rand(-0.8, 0.8);
-      game.particles.push(new Particle(this.x, this.y, Math.cos(a) * rand(60, 200), Math.sin(a) * rand(60, 200), crit ? '#fff' : this.color, rand(1, 2.5), 0.25, 0.9, 35));
+      game.particles.push(new Particle(this.x, this.y, Math.cos(a) * rand(60, 200), Math.sin(a) * rand(60, 200), crit ? '#a53a3a' : '#6f0d16', rand(1, 2.5), 0.25, 0.9, 35));
     }
   }
 
@@ -326,45 +337,51 @@ class Bullet {
   }
 
   sprite() {
-    return { x: this.x, y: this.y, z: 35, h: 16, centered: true, additive: true,
+    return { x: this.x, y: this.y, z: 35, h: 10, centered: true, additive: true,
       img: Sprites.orb(this.color, 32) };
   }
 }
 
 class EnemyBullet {
-  constructor(x, y, angle, speed, damage) {
+  constructor(x, y, angle, speed, damage, color) {
     this.x = x; this.y = y;
     this.px = x; this.py = y;
     this.angle = angle;
     this.speed = speed;
     this.damage = damage;
+    this.color = color || '#a61e2d';
     this.r = 7;
     this.dead = false;
     this.life = 6;
   }
   update(dt, game) {
     this.px = this.x; this.py = this.y;
-    const nx = this.x + Math.cos(this.angle) * this.speed * dt;
-    const ny = this.y + Math.sin(this.angle) * this.speed * dt;
-    if (Map.isWall(nx, ny)) { this.dead = true; return; }
-    this.x = nx; this.y = ny;
+    const step = this.speed * dt;
+    const subSteps = Math.max(1, Math.ceil(step / (CELL * 0.2)));
+    const subStep = step / subSteps;
+    for (let i = 0; i < subSteps; i++) {
+      const nx = this.x + Math.cos(this.angle) * subStep;
+      const ny = this.y + Math.sin(this.angle) * subStep;
+      if (Map.isWall(nx, ny)) { this.dead = true; return; }
+      this.x = nx; this.y = ny;
+    }
     this.life -= dt;
     if (this.life <= 0) this.dead = true;
   }
   sprite() {
-    return { x: this.x, y: this.y, z: 35, h: 20, centered: true, additive: true,
-      img: Sprites.orb('#ff3355', 32) };
+    return { x: this.x, y: this.y, z: 35, h: 14, centered: true, additive: true,
+      img: Sprites.orb(this.color, 32) };
   }
 }
 
 /* ==================== ENEMIES ==================== */
 const ENEMY_TYPES = {
-  grunt:   { r: 16, hp: 30,  speed: 120, color: '#ff5544', score: 10, contactDamage: 10, shape: 'square' },
-  runner:  { r: 11, hp: 18,  speed: 260, color: '#ffaa33', score: 14, contactDamage: 8,  shape: 'triangle' },
-  tank:    { r: 26, hp: 130, speed: 75,  color: '#cc22ff', score: 30, contactDamage: 18, shape: 'hex' },
-  shooter: { r: 15, hp: 45,  speed: 95,  color: '#ff2bd6', score: 22, contactDamage: 10, shape: 'diamond', ranged: true },
-  bomber:  { r: 14, hp: 25,  speed: 180, color: '#ff8c00', score: 18, contactDamage: 12, shape: 'circle', explodes: true },
-  boss:    { r: 52, hp: 900, speed: 60,  color: '#ff1144', score: 300, contactDamage: 25, shape: 'boss', ranged: true, isBoss: true },
+  grunt:   { r: 16, hp: 30,  speed: 120, color: '#9b9388', height: 72, score: 10, contactDamage: 10, shape: 'husk' },
+  runner:  { r: 11, hp: 18,  speed: 260, color: '#9c8f82', height: 48, score: 14, contactDamage: 8,  shape: 'crawler' },
+  tank:    { r: 26, hp: 130, speed: 75,  color: '#8b7d70', height: 94, score: 30, contactDamage: 18, shape: 'brute' },
+  shooter: { r: 15, hp: 45,  speed: 95,  color: '#7f8b70', height: 78, score: 22, contactDamage: 10, shape: 'spitter', ranged: true },
+  bomber:  { r: 14, hp: 25,  speed: 180, color: '#9a7658', height: 66, score: 18, contactDamage: 12, shape: 'bloater', explodes: true },
+  boss:    { r: 52, hp: 900, speed: 60,  color: '#b9a7a0', height: 190, score: 300, contactDamage: 25, shape: 'warden', ranged: true, isBoss: true },
 };
 
 class Enemy {
@@ -390,8 +407,12 @@ class Enemy {
     this.hitFlash = 0;
     this.shootCd = rand(1, 2.5);
     this.angle = 0;
+    this.moveAngle = 0;
     this.wobble = rand(0, TAU);
-    this.spawnAnim = 0.4;
+    this.spawnAnim = 0;
+    this.spawnDuration = 0.65;
+    this.walkPhase = rand(0, TAU);
+    this.walkFrame = 0;
     this.patternTimer = 2;
     this.pattern = 0;
     this.avoidTimer = 0;
@@ -404,6 +425,7 @@ class Enemy {
     this.spawnAnim = Math.max(0, this.spawnAnim - dt);
     if (this.slowTimer > 0) this.slowTimer -= dt;
     if (this.freezeTimer > 0) { this.freezeTimer -= dt; return; }
+    if (this.spawnAnim > 0) return;
 
     const p = game.player;
     if (!p || p.dead) return;
@@ -413,10 +435,13 @@ class Enemy {
     const a = angleTo(this.x, this.y, p.x, p.y);
     this.angle = a;
     const los = Map.hasLOS(this.x, this.y, p.x, p.y);
+    const flowAngle = los ? a : Map.flowDirection(this.x, this.y);
+    const desiredAngle = flowAngle === null || flowAngle === undefined ? a : flowAngle;
+    this.moveAngle = turnToward(this.moveAngle, desiredAngle, dt * 5);
 
     let dx = 0, dy = 0;
     if (this.isBoss) {
-      this.updateBoss(dt, game, a, spd, los);
+      this.updateBoss(dt, game, a, spd, los, this.moveAngle);
       return;
     } else if (this.ranged) {
       const d = dist(this.x, this.y, p.x, p.y);
@@ -424,35 +449,39 @@ class Enemy {
       let mv = 0;
       if (d > ideal + 40 || !los) mv = 1;
       else if (d < ideal - 40) mv = -1;
-      dx = Math.cos(a) * spd * mv;
-      dy = Math.sin(a) * spd * mv;
-      const strafe = Math.sin(game.time * 2 + this.wobble) * spd * 0.5;
+      dx = Math.cos(this.moveAngle) * spd * mv;
+      dy = Math.sin(this.moveAngle) * spd * mv;
+      const strafe = los ? Math.sin(game.time * 1.4 + this.wobble) * spd * 0.35 : 0;
       dx += Math.cos(a + Math.PI / 2) * strafe;
       dy += Math.sin(a + Math.PI / 2) * strafe;
       this.shootCd -= dt * slowMult;
       if (this.shootCd <= 0 && d < 700 && los) {
         this.shootCd = rand(1.4, 2.2);
-        game.enemyBullets.push(new EnemyBullet(this.x, this.y, a, 340, 10 + game.wave));
+        game.enemyBullets.push(new EnemyBullet(this.x, this.y, a, 340, 10 + game.wave, '#9fbd78'));
         Audio.enemyShoot();
       }
     } else {
-      this.wobble += dt * 4;
-      const wob = Math.sin(this.wobble) * 0.3;
-      dx = Math.cos(a + wob) * spd;
-      dy = Math.sin(a + wob) * spd;
+      this.wobble += dt * 3;
+      const wob = Math.sin(this.wobble) * 0.12;
+      dx = Math.cos(this.moveAngle + wob) * spd;
+      dy = Math.sin(this.moveAngle + wob) * spd;
     }
 
-    // obstacle avoidance: if blocked, strafe perpendicular for a moment
     if (this.avoidTimer > 0) {
       this.avoidTimer -= dt;
-      dx = Math.cos(a + Math.PI / 2 * this.avoidDir) * spd;
-      dy = Math.sin(a + Math.PI / 2 * this.avoidDir) * spd;
+      dx = Math.cos(this.moveAngle + Math.PI / 2 * this.avoidDir) * spd;
+      dy = Math.sin(this.moveAngle + Math.PI / 2 * this.avoidDir) * spd;
     }
-    const ox = this.x, oy = this.y;
-    Map.moveEntity(this, (dx + this.kx) * dt, (dy + this.ky) * dt);
     const wantMove = Math.hypot(dx, dy) * dt;
-    if (wantMove > 0.01 && dist(ox, oy, this.x, this.y) < wantMove * 0.2 && this.avoidTimer <= 0) {
-      this.avoidTimer = rand(0.4, 0.9);
+    const moved = Map.moveEntity(this, (dx + this.kx) * dt, (dy + this.ky) * dt);
+    if (moved > 0.001) {
+      this.walkPhase += moved * 0.12;
+      this.walkFrame = 1 + (Math.floor(this.walkPhase) & 1);
+    } else {
+      this.walkFrame = 0;
+    }
+    if (wantMove > 0.01 && moved < wantMove * 0.2 && this.avoidTimer <= 0) {
+      this.avoidTimer = rand(0.25, 0.55);
       this.avoidDir = chance(0.5) ? 1 : -1;
     }
 
@@ -460,15 +489,20 @@ class Enemy {
     this.ky *= Math.pow(0.002, dt);
   }
 
-  updateBoss(dt, game, a, spd, los) {
+  updateBoss(dt, game, a, spd, los, moveAngle) {
     const p = game.player;
     this.patternTimer -= dt;
     const d = dist(this.x, this.y, p.x, p.y);
     const ideal = 340;
     const mv = (d > ideal || !los) ? 1 : -0.6;
-    let dx = Math.cos(a) * spd * mv + Math.cos(a + Math.PI / 2) * spd * 0.7;
-    let dy = Math.sin(a) * spd * mv + Math.sin(a + Math.PI / 2) * spd * 0.7;
-    Map.moveEntity(this, (dx + this.kx) * dt, (dy + this.ky) * dt);
+    const orbit = los ? 0.55 : 0.12;
+    const dx = Math.cos(moveAngle) * spd * mv + Math.cos(a + Math.PI / 2) * spd * orbit;
+    const dy = Math.sin(moveAngle) * spd * mv + Math.sin(a + Math.PI / 2) * spd * orbit;
+    const moved = Map.moveEntity(this, (dx + this.kx) * dt, (dy + this.ky) * dt);
+    if (moved > 0.001) {
+      this.walkPhase += moved * 0.08;
+      this.walkFrame = 1 + (Math.floor(this.walkPhase) & 1);
+    }
     this.kx *= Math.pow(0.002, dt);
     this.ky *= Math.pow(0.002, dt);
 
@@ -493,20 +527,20 @@ class Enemy {
         }
       } else {
         for (let i = 0; i < 2 + Math.floor(w / 10); i++) {
-          const spot = Map.randomEmptySpot(this, 40);
-          game.enemies.push(new Enemy(spot.x, spot.y, pick(['grunt', 'runner']), w));
+          game.spawnMinion(pick(['grunt', 'runner']), this);
         }
-        game.announce('SUMMONING', '#ff3355', 0.6);
+        game.announce('THE WARDEN CALLS', '#b8a89a', 0.8);
+        Audio.growl(1);
       }
     }
   }
 
   takeDamage(amount, game, isCrit) {
-    if (this.dead) return;
+    if (this.dead || this.spawnAnim > 0) return;
     this.hp -= amount;
     this.hitFlash = 1;
     game.texts.push(new FloatText(
-      this.x + rand(-8, 8), this.y + rand(-8, 8), this.r * 2.6 + 14,
+      this.x + rand(-8, 8), this.y + rand(-8, 8), ENEMY_TYPES[this.type].height + 14,
       Math.round(amount).toString(),
       isCrit ? '#ffd700' : '#fff',
       isCrit ? 22 : 15,
@@ -520,12 +554,58 @@ class Enemy {
     if (this.freezeTimer > 0) tint = '#7df9ff';
     else if (this.slowTimer > 0) tint = '#66ccff';
     const flash = this.hitFlash > 0.5;
-    const scale = this.spawnAnim > 0 ? 1 - (this.spawnAnim / 0.4) * 0.8 : 1;
+    const alpha = this.spawnAnim > 0 ? 1 - this.spawnAnim / this.spawnDuration : 1;
     return {
       x: this.x, y: this.y, z: 0,
-      h: this.r * (this.isBoss ? 3.2 : 2.6) * scale,
+      h: ENEMY_TYPES[this.type].height,
       centered: false,
-      img: Sprites.enemy(this.type, flash, tint),
+      anchor: 0.96,
+      alpha,
+      img: Sprites.enemy(this.type, flash, tint, this.walkFrame),
+    };
+  }
+}
+
+class SpawnPortal {
+  constructor(x, y, type, wave, delay) {
+    this.x = x; this.y = y;
+    this.type = type;
+    this.wave = wave;
+    this.timer = delay === undefined ? 1.1 : delay;
+    this.duration = this.timer;
+    this.dead = false;
+    this.delayCount = 0;
+    this.phase = rand(0, TAU);
+    this.progress = 0;
+  }
+
+  update(dt, game) {
+    this.timer -= dt;
+    this.phase += dt * 5;
+    this.progress = clamp(this.progress + dt / (this.duration + 1.2), 0, 1);
+    if (this.timer > 0) return;
+    const tooClose = game.player && dist(this.x, this.y, game.player.x, game.player.y) < 100;
+    if (tooClose && this.delayCount < 3) {
+      this.delayCount++;
+      this.timer = 0.35;
+      return;
+    }
+    const enemy = new Enemy(this.x, this.y, this.type, this.wave);
+    enemy.spawnDuration = enemy.isBoss ? 1.1 : 0.65;
+    enemy.spawnAnim = enemy.spawnDuration;
+    game.enemies.push(enemy);
+    this.dead = true;
+    Audio.growl(enemy.isBoss ? 1 : 0.45);
+  }
+
+  sprite() {
+    return {
+      x: this.x, y: this.y, z: 48,
+      h: 70 + this.progress * 45,
+      centered: true,
+      additive: true,
+      alpha: 0.35 + Math.sin(this.phase) * 0.12 + this.progress * 0.35,
+      img: Sprites.portal(),
     };
   }
 }
@@ -581,7 +661,7 @@ class Pickup {
     this.life = 12;
     this.dead = false;
     this.wobble = rand(0, TAU);
-    this.color = type === 'health' ? '#39ff88' : '#ffd700';
+    this.color = type === 'health' ? '#a61e2d' : '#8f8264';
   }
   update(dt) {
     this.life -= dt;
@@ -605,8 +685,8 @@ class Pickup {
   }
   sprite() {
     const fading = this.life < 3 ? 0.5 + Math.sin(this.life * 10) * 0.3 : 1;
-    return { x: this.x, y: this.y, z: 12 + Math.sin(this.wobble) * 4, h: 26,
-      centered: true, additive: true, alpha: fading, img: Sprites.pickup(this.type) };
+    return { x: this.x, y: this.y, z: 12 + Math.sin(this.wobble) * 2, h: 26,
+      centered: true, additive: false, alpha: fading, img: Sprites.pickup(this.type) };
   }
 }
 
@@ -669,6 +749,7 @@ class BlackHole {
     this.life -= dt;
     this.angle += dt * 6;
     for (const e of game.enemies) {
+      if (e.spawnAnim > 0) continue;
       const d = dist(this.x, this.y, e.x, e.y);
       if (d < this.radius && d > 1) {
         const a = angleTo(e.x, e.y, this.x, this.y);

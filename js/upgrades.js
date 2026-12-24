@@ -14,12 +14,17 @@ const dist2 = (ax, ay, bx, by) => { const dx = ax - bx, dy = ay - by; return dx 
 const dist = (ax, ay, bx, by) => Math.sqrt(dist2(ax, ay, bx, by));
 const angleTo = (ax, ay, bx, by) => Math.atan2(by - ay, bx - ax);
 const chance = p => Math.random() < p;
+const turnToward = (current, target, maxDelta) => {
+  const delta = Math.atan2(Math.sin(target - current), Math.cos(target - current));
+  return current + clamp(delta, -maxDelta, maxDelta);
+};
 
 /* ==================== INPUT ==================== */
 const Input = {
   keys: {},
   mouse: { down: false, dx: 0, dy: 0 },
   locked: false,
+  skipNextMove: false,
   canvas: null,
   init(canvas) {
     this.canvas = canvas;
@@ -30,13 +35,15 @@ const Input = {
     window.addEventListener('keyup', e => { this.keys[e.code] = false; });
     document.addEventListener('mousemove', e => {
       if (!this.locked) return;
-      this.mouse.dx += e.movementX || 0;
-      this.mouse.dy += e.movementY || 0;
+      if (this.skipNextMove) { this.skipNextMove = false; return; }
+      this.mouse.dx += clamp(e.movementX || 0, -200, 200);
+      this.mouse.dy += clamp(e.movementY || 0, -200, 200);
     });
     document.addEventListener('mousedown', e => { if (e.button === 0) this.mouse.down = true; });
     document.addEventListener('mouseup', e => { if (e.button === 0) this.mouse.down = false; });
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === canvas;
+      if (this.locked) this.skipNextMove = true;
       if (this.onLockChange) this.onLockChange(this.locked);
     });
     canvas.addEventListener('contextmenu', e => e.preventDefault());

@@ -149,6 +149,9 @@ function blankMap() {
     g.push(row);
   }
   MapMod.grid = g;
+  MapMod.decals = Object.create(null);
+  MapMod.decalOrder = [];
+  MapMod.rebuildReachability();
 }
 
 console.log('\n--- Map & collision ---');
@@ -158,9 +161,10 @@ assert(!MapMod.isWall(400, 400), 'interior cell is empty');
 const e = { x: 200, y: 160, r: 18 };
 MapMod.grid[2][1] = 1; // wall cell spanning x[80,160), y[160,240)
 MapMod.moveEntity(e, -50, 0);
-assert(e.x === 200, 'movement into wall is blocked (x unchanged)');
+assert(e.x > 160 && e.x < 200 && !MapMod.collides(e.x, e.y, 9), 'substepped movement stops at wall without penetration');
+const stoppedX = e.x;
 MapMod.moveEntity(e, -50, 50);
-assert(e.x === 200 && e.y === 210, 'diagonal move slides along wall (x blocked, y moves)');
+assert(e.x === stoppedX && e.y > 160, 'diagonal move slides along wall (x blocked, y moves)');
 MapMod.grid[2][1] = 0;
 
 console.log('\n--- LOS ---');
@@ -218,17 +222,27 @@ stepFrames(5);
 assert(true, 'menu frames rendered without errors');
 
 console.log('\n--- Full run ---');
+const realRender = G.render.bind(G);
+let renderFrame = 0;
+G.render = function () { if (renderFrame++ % 8 === 0) realRender(); };
 documentStub.getElementById('start-btn').click();
 assert(G.state === 'playing', 'run started');
 assert(Input.locked === true, 'pointer lock acquired on start');
 stepFrames(30);
 
-// mouse look
+// mouse look: the first event after pointer lock is ignored, then deltas apply clamped
 documentStub._fire('mousemove', { movementX: 100, movementY: 50 });
 const angleBefore = G.player.angle;
 stepFrames(1);
+assert(G.player.angle === angleBefore, 'initial pointer-lock delta is ignored');
+documentStub._fire('mousemove', { movementX: 100, movementY: 50 });
+stepFrames(1);
 assert(G.player.angle > angleBefore, 'mouse dx rotates yaw');
 assert(G.player.pitch !== 0, 'mouse dy changes pitch');
+const clampedAngle = G.player.angle;
+documentStub._fire('mousemove', { movementX: 10000, movementY: 0 });
+stepFrames(1);
+assert(G.player.angle - clampedAngle <= 200 * 0.0023 + 0.0001, 'extreme mouse deltas are clamped');
 
 // move + shoot
 Input.keys['KeyW'] = true;
@@ -238,15 +252,25 @@ Input.keys['KeyW'] = false;
 assert(G.bullets.length >= 0 && G.particles.length >= 0, 'movement + shooting frames OK');
 console.log(`  enemies=${G.enemies.length} bullets=${G.bullets.length} particles=${G.particles.length}`);
 
-// deterministic combat: open map, enemies directly ahead in the line of fire
+// deterministic combat: fresh state, open map, staggered enemies in the line of fire
 blankMap();
-G.player.x = 1280; G.player.y = 1280; G.player.angle = 0; G.player.pitch = 0;
+G.state = 'playing';
+Input.locked = true;
+Input.mouse.down = true;
+Input.consumeDelta();
+G.player = new Player(1280, 1280);
+G.player.angle = 0; G.player.pitch = 0;
 G.player.maxHp = 10000; G.player.hp = 10000; // survive the melee for the test
-G.enemies = [];
-for (const type of ['grunt', 'runner', 'tank', 'shooter', 'bomber', 'boss']) {
-  G.enemies.push(new Enemy(1280 + 300, 1280 + randOffset(type), type, 1));
+G.enemies = []; G.bullets = []; G.enemyBullets = []; G.spawners = [];
+G.spawnQueue = []; G.waveActive = false;
+const combatPositions = {
+  grunt: [300, 0], runner: [320, 60], tank: [340, -60],
+  shooter: [360, 100], bomber: [360, -100], boss: [450, 0],
+};
+for (const type of Object.keys(combatPositions)) {
+  const pos = combatPositions[type];
+  G.enemies.push(new Enemy(1280 + pos[0], 1280 + pos[1], type, 1));
 }
-function randOffset(type) { return { grunt: 0, runner: 40, tank: -40, shooter: 80, bomber: -80, boss: 0 }[type]; }
 stepFrames(240);
 console.log(`  after combat: enemies=${G.enemies.length} kills=${G.kills} score=${Math.floor(G.score)} enemyBullets=${G.enemyBullets.length}`);
 assert(G.kills > 0, 'player killed at least one enemy');
@@ -274,7 +298,7 @@ const sprites = G.collectSprites();
 assert(sprites.every(s => s.img && typeof s.x === 'number' && typeof s.h === 'number'), 'all sprite descriptors valid');
 
 console.log('\n--- Wave clear -> upgrade -> next wave ---');
-G.enemies = []; G.spawnQueue = []; G.waveActive = true;
+G.enemies = []; G.spawnQueue = []; G.spawners = []; G.waveActive = true;
 stepFrames(2);
 flushTimers(); // endWave's setTimeout -> showUpgrades
 assert(G.state === 'upgrade', 'wave clear opens upgrade screen');
@@ -307,10 +331,123 @@ assert(G.spawnQueue.some(s => s.type === 'boss'), 'wave 5 queue contains a boss'
 
 console.log('\n--- Maxed-out upgrades edge case ---');
 UPGRADES.forEach(u => { G.upgradeStacks[u.id] = u.maxStacks; });
-G.enemies = []; G.spawnQueue = []; G.waveActive = true;
+G.enemies = []; G.spawnQueue = []; G.spawners = []; G.waveActive = true;
 stepFrames(2);
 flushTimers();
 assert(G.state === 'playing', 'maxed pool skips upgrade screen (no softlock)');
+
+console.log('\n--- Warping / popping regressions ---');
+const SpawnPortal = vm.runInContext('SpawnPortal', sandbox);
+const ENEMY_TYPES = vm.runInContext('ENEMY_TYPES', sandbox);
+const turnToward = vm.runInContext('turnToward', sandbox);
+const dist = vm.runInContext('dist', sandbox);
+const angleTo = vm.runInContext('angleTo', sandbox);
+
+blankMap();
+MapMod.generate();
+assert(MapMod.spawnCells.length > 100, 'generated map has usable spawn cells');
+let allReachable = true;
+for (let y = 1; y < 31; y++) {
+  for (let x = 1; x < 31; x++) {
+    if (MapMod.grid[y][x] === 0 && !MapMod.reachable[y * 32 + x]) allReachable = false;
+  }
+}
+assert(allReachable, 'no open cell is isolated from the player');
+assert(MapMod.randomEmptySpot({ x: 1280, y: 1280 }, 1e9) === null, 'impossible spawn search returns null instead of teleporting');
+
+blankMap();
+MapMod.grid[2][2] = 1;
+MapMod.rebuildReachability();
+const tunnelingEntity = { x: 300, y: 200, r: 18 };
+MapMod.moveEntity(tunnelingEntity, -200, 0);
+assert(tunnelingEntity.x > 240 && !MapMod.collides(tunnelingEntity.x, tunnelingEntity.y, 9), 'large entity step cannot tunnel through a wall');
+const fastBullet = new Bullet(300, 200, Math.PI, new Player(400, 400), 1);
+fastBullet.speed = 4000;
+fastBullet.update(0.05, G);
+assert(fastBullet.dead, 'high-speed bullet cannot tunnel through a wall');
+
+blankMap();
+MapMod.grid[2][5] = 1;
+MapMod.rebuildReachability();
+MapMod.updateFlow({ x: 160, y: 160 }, 1);
+assert(MapMod.flow[2 * 32 + 7] >= 0, 'flow field reaches cells behind obstacles');
+assert(MapMod.flowDirection(600, 160) !== null, 'flow field provides a path around obstacles');
+assert(Math.abs(turnToward(0, Math.PI / 2, 0.1) - 0.1) < 0.0001, 'turn smoothing limits abrupt angle snaps');
+
+blankMap();
+G.player = new Player(1280, 1280);
+G.player.angle = 0;
+G.enemies = []; G.spawners = [];
+const portal = new SpawnPortal(1580, 1280, 'grunt', 1, 0.2);
+G.spawners.push(portal);
+G.updateSpawners(0.1);
+assert(G.enemies.length === 0, 'spawn rift telegraphs before creating an enemy');
+G.updateSpawners(0.2);
+assert(G.enemies.length === 1, 'rift materializes exactly one enemy');
+const materializing = G.enemies[0];
+assert(materializing.x === 1580 && materializing.y === 1280 && materializing.spawnAnim > 0, 'materialization keeps the same position and fades in');
+const materializingHp = materializing.hp;
+materializing.takeDamage(10, G, false);
+assert(materializing.hp === materializingHp, 'materializing enemies cannot be damaged early');
+
+let spawnPositionsValid = true;
+for (let i = 0; i < 12; i++) {
+  G.spawners = [];
+  if (!G.spawnEnemy('grunt')) { spawnPositionsValid = false; break; }
+  const spot = G.spawners[0];
+  const d = dist(spot.x, spot.y, G.player.x, G.player.y);
+  const a = angleTo(G.player.x, G.player.y, spot.x, spot.y);
+  const delta = Math.abs(Math.atan2(Math.sin(a - G.player.angle), Math.cos(a - G.player.angle)));
+  if (d < 520 || (d < 950 && delta < 0.85 && Map.hasLOS(G.player.x, G.player.y, spot.x, spot.y))) spawnPositionsValid = false;
+}
+assert(spawnPositionsValid, 'game spawns stay distant and out of the player’s clear view');
+
+G.player = { x: 400, y: 400, angle: 0, pitch: 0, viewBob: 0 };
+const fadeCam = Renderer.cam(G);
+const nearProjection = Renderer.project(fadeCam, 410, 400, 0);
+const farProjection = Renderer.project(fadeCam, 600, 400, 0);
+const fadeSprite = { h: 70 };
+assert(Renderer.spriteAlpha(fadeSprite, nearProjection) < Renderer.spriteAlpha(fadeSprite, farProjection), 'near-plane sprite fade prevents giant popping quads');
+Renderer.zBuffer.fill(50);
+assert(Renderer.visibility(farProjection) === 0, 'overlays are hidden behind walls');
+Renderer.zBuffer.fill(500);
+assert(Renderer.visibility(farProjection) === 1, 'overlays fade in when visible');
+
+Renderer.resize(2);
+assert(Math.abs(Renderer.RW / Renderer.RH - 2) < 0.01, 'resize preserves 2:1 aspect ratio');
+Renderer.resize(3.5);
+assert(Math.abs(Renderer.RW / Renderer.RH - 3.5) < 0.01, 'ultrawide resize preserves aspect ratio');
+Renderer.resize(16 / 9);
+
+blankMap();
+G.player = { x: 400, y: 400, angle: 0, pitch: 0, viewBob: 0 };
+G.flashlight = 1;
+G.enemies = []; G.bullets = []; G.enemyBullets = []; G.pickups = []; G.effects = []; G.spawners = []; G.drones = [];
+Renderer.render(G);
+const firstFrame = Renderer.buf.slice();
+Renderer.render(G);
+let stableFrame = true;
+for (let i = 0; i < firstFrame.length; i++) {
+  if (firstFrame[i] !== Renderer.buf[i]) { stableFrame = false; break; }
+}
+assert(stableFrame, 'world textures are stable between identical frames (no shimmer)');
+
+blankMap();
+MapMod.addDecal(160, 160, 30);
+assert(MapMod.decalOrder[0].keys.length >= 2, 'blood decals span cell boundaries without clipping');
+const animatedEnemy = new Enemy(500, 500, 'grunt', 1);
+animatedEnemy.walkFrame = 1;
+const animatedSprite = animatedEnemy.sprite();
+assert(animatedSprite.anchor === 0.96 && animatedSprite.h === ENEMY_TYPES.grunt.height && animatedSprite.img, 'creature sprites use floor anchoring and animation frames');
+
+blankMap();
+G.player = new Player(1280, 1280);
+const sepA = new Enemy(500, 500, 'grunt', 1);
+const sepB = new Enemy(510, 500, 'grunt', 1);
+sepA.update = () => {}; sepB.update = () => {};
+G.enemies = [sepA, sepB];
+G.updateEnemies(0.016);
+assert(Math.abs(sepA.x - 500) <= 140 * 0.016 + 0.001 && Math.abs(sepB.x - 510) <= 140 * 0.016 + 0.001, 'separation cannot snap overlapping enemies');
 
 console.log(failures === 0 ? '\n✅ ALL FPS SMOKE TESTS PASSED' : `\n❌ ${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

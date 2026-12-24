@@ -1,58 +1,61 @@
-# NEON ROGUE — Roguelite FPS
+# NEON ROGUE — Roguelite Horror FPS
 
-A neon-soaked **first-person** roguelite shooter built with **vanilla JS**, a custom **raycasting 3D engine** on HTML5 Canvas, and the **Web Audio API**. Zero dependencies, zero assets — everything (textures, sprites, sounds, music) is generated procedurally at runtime.
+A first-person roguelite shooter set in a dying facility, built with **vanilla JS**, a custom **raycasting engine** on HTML5 Canvas, and the **Web Audio API**. Zero dependencies and zero assets: textures, creatures, sounds, and ambience are generated procedurally.
 
 ## Play
 
-Open [`index.html`](index.html) in a modern browser (or run `npm start` and visit `http://localhost:8000`). Click **CLICK TO INITIALIZE** — this captures the mouse (pointer lock).
+Open [`index.html`](index.html) in a modern browser, or run `npm start` and visit `http://localhost:8000`. Click **ENTER THE FACILITY** to capture the mouse.
 
 | Input | Action |
 |---|---|
-| `WASD` | Move (relative to view) |
-| Mouse | Look around |
+| `WASD` | Move relative to view |
+| Mouse | Look (pointer lock) |
 | Click / Hold | Shoot |
-| `Space` | Dash (brief i-frames, 2 charges) |
-| `P` / `ESC` | Pause (releases pointer lock) |
+| `Space` | Dash with brief i-frames |
+| `P` / `ESC` | Pause / release pointer lock |
 
-## The engine
+## Horror presentation
 
-A Wolfenstein/Doom-style pseudo-3D renderer written from scratch (`js/engine.js`):
+- **Flashlight-driven visibility** with a soft cone, distance fog, subtle flicker, heavy vignette, and film grain.
+- **Procedurally textured facility** — concrete, rust, panel seams, grime, wall drips, ceiling pipes, and persistent blood pools that remain fixed in world space.
+- **Animated creature billboards** — husks, crawlers, brutes, spitters, bloaters, and the Warden, with walk cycles, floor anchoring, hit reactions, and elemental tints.
+- **Physical feedback** — a detailed suppressed weapon with gloved hands, bob, recoil, muzzle flash and smoke, wet impacts, body falls, gore, and blood on the camera at low health.
+- **Procedural horror audio** — facility drones, distant metal, whispers, footsteps, proximity heartbeat, growls, spawn rifts, and dissonant boss stingers. No audio files.
 
-- **DDA raycast walls** with distance fog, side shading, panel seams, and neon trim
-- **Per-pixel floor casting** with a glowing grid that recedes into the fog
-- **Billboard sprites** (enemies, projectiles, pickups, explosions) depth-sorted against a per-column **z-buffer**, so they correctly hide behind walls
-- **Procedurally generated arena** each run — scattered pillars and blocks for cover
-- Enemies use **line-of-sight** checks, wall-sliding collision, and obstacle avoidance
+## Anti-warping / anti-popping fixes
+
+- Spawn searches return `null` instead of jumping to an arbitrary fallback. Failed searches delay the spawn.
+- Enemies materialize at a **fixed, telegraphed rift**, fade in, and cannot move, deal damage, or take damage until materialization finishes.
+- Spawn selection prefers distant points outside the player’s clear view; boss summons stay near the boss and away from the player.
+- Generated maps seal unreachable pockets. A **flow field** guides enemies around obstacles with smoothed turning.
+- Movement and projectiles are **substepped**, preventing wall tunneling even at high upgrade-driven speeds.
+- Enemy separation is speed-capped, drones use frame-rate-independent follow movement, and pickups cannot be collected through walls.
+- Sprites use near-plane and distance fades; tracers, particles, health bars, and damage numbers share the wall z-buffer instead of appearing through geometry.
+- Resize preserves the exact aspect ratio, the first pointer-lock mouse event is ignored, and extreme mouse deltas are clamped.
+- World textures are deterministic and cached to prevent shimmer; sprites are prewarmed to avoid first-appearance hitches.
 
 ## Roguelite loop
 
-- Survive endless waves; every 5th wave is a **boss** with radial bursts, aimed spreads, and summons.
-- After each wave, pick **1 of 3 augment cards** (Common → Legendary). Effects **stack multiplicatively** and **combine into synergies**:
-  - ❄ **Cryo Rounds** + 🧊 **Shatter** → slowed enemies take double damage and burst into ice shards on death.
-  - ⚡ **Volt Rounds** + 🔋 **Overcharge** → chain lightning jumps further and hits harder.
-  - 💥 **Explosive Rounds** + 🕳 **Singularity** → impacts spawn black holes that drag enemies into the blast.
-  - 🌀 **Elemental Fusion** (Legendary) → Fire + Ice + Lightning on every bullet at once.
-- 31 augments across 5 rarities, including risk/reward picks like 🗡 **Glass Cannon** and 💀 **Death's Gambit**.
-- Your weapon's glow color shifts with your dominant element.
+Survive endless incidents; every fifth is a **Warden boss**. After each incident, choose one of three augment cards. Effects stack multiplicatively and combine into synergies:
 
-## Features
+- ❄ **Cryo Rounds + 🧊 Shatter** — slowed enemies take double damage and burst into ice shards.
+- ⚡ **Volt Rounds + 🔋 Overcharge** — chain lightning jumps further and hits harder.
+- 💥 **Explosive Rounds + 🕳 Singularity** — impacts create black holes that drag enemies into the blast.
+- 🌀 **Elemental Fusion** — Fire, Ice, and Lightning on every bullet.
 
-- **Procedural audio** — every sound effect and the dark-synthwave music loop are synthesized at runtime. No audio files. Toggle with the SOUND button.
-- **FPS game feel** — weapon bob, recoil, muzzle flash, hit markers (gold on crit), dynamic crosshair spread, tracers, screen shake, damage numbers projected into 3D space, and bullet-time on dash.
-- **Enemy variety** — grunts, runners, tanks, ranged shooters, suicide bombers, and multi-pattern bosses.
-- Even the **start menu is a live 3D flythrough** of the arena.
+There are 31 augments across five rarities, including risk/reward picks such as **Glass Cannon** and **Death’s Gambit**.
 
 ## Project layout
 
 ```
-index.html        — shell + HUD/menus
-css/style.css     — neon UI styling
-js/audio.js       — procedural sound engine + music sequencer
-js/upgrades.js    — utils, input (pointer lock), and all augment definitions
-js/engine.js      — grid map, raycasting renderer, procedural sprite factory
-js/entities.js    — player, bullets, enemies, particles, effects (world space)
-js/game.js        — game loop, waves, upgrade rolls, FPS render pipeline, weapon
-test/smoke-test.js— headless test: stubs DOM/Audio, asserts engine math + full runs
+index.html         — shell + HUD/menus
+css/style.css      — facility/horror UI styling
+js/audio.js        — procedural horror sound engine
+js/upgrades.js     — utils, pointer-lock input, augment definitions
+js/engine.js       — map, flow field, raycasting renderer, creature sprites
+js/entities.js     — player, projectiles, enemies, materialization, effects
+js/game.js         — game loop, waves, spawning, atmosphere, render pipeline
+test/smoke-test.js — headless regression suite
 ```
 
 ## Tests
@@ -61,4 +64,4 @@ test/smoke-test.js— headless test: stubs DOM/Audio, asserts engine math + full
 npm test
 ```
 
-The smoke test runs the entire game headlessly in Node with stubbed browser APIs and asserts: map collision & wall sliding, line-of-sight, projection math (depth, centering, culling, height), wall raycast distances, bullet ricochets, pointer-lock look/pause/resume, full combat frames with all 6 enemy types, all 31 upgrades active simultaneously, wave-clear → card-pick flow, death/restart, boss waves, and the maxed-out-upgrades edge case.
+The suite runs the real game code headlessly with stubbed browser APIs. It covers projection and aspect math, exact wall distances, stable framebuffers, collision and wall sliding, high-speed tunneling, LOS, flow-field navigation, pointer-lock deltas, spawn positioning and materialization, near-plane/overlay fades, full combat with every enemy type, all 31 augments active together, separation limits, card picks, pause/resume, death/restart, boss waves, and edge cases.
