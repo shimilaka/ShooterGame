@@ -163,6 +163,11 @@ canvas { display: block; position: absolute; inset: 0; }
 }
 #mute-btn:hover { color: #fff; border-color: var(--cyan); }
 
+.pause-title {
+  font-size: 48px; letter-spacing: 10px; color: var(--cyan);
+  text-shadow: 0 0 28px rgba(0,240,255,0.7); margin-bottom: 12px;
+}
+
 #announce {
   position: absolute; top: 30%; left: 50%; transform: translate(-50%, -50%);
   z-index: 10; pointer-events: none; text-align: center;
