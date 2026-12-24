@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NEON ROGUE — Roguelite Shooter</title>
+<title>NEON ROGUE — Roguelite FPS</title>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -31,15 +31,21 @@
 
 <div id="start-screen" class="screen">
   <h1>NEON ROGUE</h1>
-  <div class="subtitle">A ROGUELITE ARENA SHOOTER</div>
+  <div class="subtitle">A ROGUELITE FIRST-PERSON SHOOTER</div>
   <div class="controls-grid">
     <span><b>WASD</b></span><span>Move</span>
-    <span><b>MOUSE</b></span><span>Aim</span>
+    <span><b>MOUSE</b></span><span>Look (pointer lock)</span>
     <span><b>CLICK / HOLD</b></span><span>Shoot</span>
     <span><b>SPACE</b></span><span>Dash (i-frames)</span>
-    <span><b>P</b></span><span>Pause</span>
+    <span><b>P / ESC</b></span><span>Pause</span>
   </div>
-  <button class="btn" id="start-btn">INITIALIZE</button>
+  <button class="btn" id="start-btn">CLICK TO INITIALIZE</button>
+</div>
+
+<div id="paused-screen" class="screen hidden">
+  <h2 class="pause-title">PAUSED</h2>
+  <div class="sub" style="color: rgba(255,255,255,0.5); letter-spacing: 3px; margin-bottom: 32px; font-size: 13px;">POINTER LOCK RELEASED</div>
+  <button class="btn" id="resume-btn">CLICK TO RESUME</button>
 </div>
 
 <div id="upgrade-screen" class="screen hidden">
@@ -58,6 +64,7 @@
 
 <script src="js/audio.js"></script>
 <script src="js/upgrades.js"></script>
+<script src="js/engine.js"></script>
 <script src="js/entities.js"></script>
 <script src="js/game.js"></script>
 </body>

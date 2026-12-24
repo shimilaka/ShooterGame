@@ -18,21 +18,36 @@ const chance = p => Math.random() < p;
 /* ==================== INPUT ==================== */
 const Input = {
   keys: {},
-  mouse: { x: 0, y: 0, down: false },
+  mouse: { down: false, dx: 0, dy: 0 },
+  locked: false,
+  canvas: null,
   init(canvas) {
+    this.canvas = canvas;
     window.addEventListener('keydown', e => {
       this.keys[e.code] = true;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     });
     window.addEventListener('keyup', e => { this.keys[e.code] = false; });
-    canvas.addEventListener('mousemove', e => {
-      const r = canvas.getBoundingClientRect();
-      this.mouse.x = e.clientX - r.left;
-      this.mouse.y = e.clientY - r.top;
+    document.addEventListener('mousemove', e => {
+      if (!this.locked) return;
+      this.mouse.dx += e.movementX || 0;
+      this.mouse.dy += e.movementY || 0;
     });
-    canvas.addEventListener('mousedown', e => { if (e.button === 0) this.mouse.down = true; });
-    window.addEventListener('mouseup', e => { if (e.button === 0) this.mouse.down = false; });
+    document.addEventListener('mousedown', e => { if (e.button === 0) this.mouse.down = true; });
+    document.addEventListener('mouseup', e => { if (e.button === 0) this.mouse.down = false; });
+    document.addEventListener('pointerlockchange', () => {
+      this.locked = document.pointerLockElement === canvas;
+      if (this.onLockChange) this.onLockChange(this.locked);
+    });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
+  },
+  requestLock() {
+    if (this.canvas && this.canvas.requestPointerLock) this.canvas.requestPointerLock();
+  },
+  consumeDelta() {
+    const d = { dx: this.mouse.dx, dy: this.mouse.dy };
+    this.mouse.dx = 0; this.mouse.dy = 0;
+    return d;
   }
 };
 
